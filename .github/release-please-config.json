@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "always-update": true,
   "bootstrap-sha": "5501fa190e47997728756018d522a94992190555",
   "draft-pull-request": true,
   "draft": true,
