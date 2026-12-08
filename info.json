@@ -1,8 +1,7 @@
-
 {
 	"name": "promethium-asteroid-stacking",
 	"version": "0.0.2",
-	"date": "2026-10-08",
+	"date": "2026-12-08",
 	"author": "JATMN",
 	"factorio_version": "2.1",
 	"dependencies": [
