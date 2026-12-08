@@ -46,6 +46,9 @@ def fragment_files(root, tracked):
         if not file.startswith(FRAGMENTS):
             continue
         name = file.removeprefix(FRAGMENTS)
+        # Placeholders keep the directory in git. They are not player notes.
+        if name in {'README.md', '.gitkeep'}:
+            continue
         path = root / file
         if (PurePosixPath(name).name != name or not name.endswith('.txt') or '\\' in name
                 or not stat.S_ISREG(path.lstat().st_mode) or path.resolve() != path):
@@ -76,6 +79,8 @@ def entries(text, label):
             lines.append(line)
         else:
             raise ValueError(f'{label}:{number}: expected a Factorio category or entry')
+    if category and not lines:
+        raise ValueError(f'{label}: empty category {category}')
     if not lines:
         raise ValueError(f'{label}: expected a nonempty changelog entry')
     yield category, lines
