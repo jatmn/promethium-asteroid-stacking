@@ -1773,10 +1773,11 @@ class ReleaseDateStamp(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Could not read this checkout as a git work tree'):
                     _assert_date_may_restamp(nested, '0.1.1')
 
-    def test_date_restamp_requires_git(self):
+    def test_date_restamp_requires_git_when_metadata_is_configured(self):
         self.write_release('0.1.1', info_date='2026-11-04')
         (self.root / 'changelog.txt').write_text(
             SEPARATOR + 'Version: 0.1.1\nDate: 2026-11-04\n  Info:\n    - Pending.\n' + self.history)
+        (self.root / '.git').write_text('gitdir: /configured/metadata\n')
         with patch.dict(os.environ, {'PATH': '/usr/bin:/bin'}):
             with patch('release_metadata.shutil.which', return_value=None):
                 with self.assertRaisesRegex(ValueError, 'git is required'):
@@ -1802,6 +1803,65 @@ class ReleaseDateStamp(unittest.TestCase):
             with patch('release_metadata._origin_configured', return_value=True):
                 with self.assertRaisesRegex(ValueError, 'Could not check origin for release tag'):
                     _assert_date_may_restamp(self.root, '9.9.9')
+
+    def test_git_metadata_present_treats_whitespace_git_dir_as_configured(self):
+        from release_metadata import _git_metadata_present
+        lonely = Path('/no/such/release/root')
+        with patch.dict(os.environ, {'GIT_DIR': ' '}, clear=False):
+            self.assertTrue(_git_metadata_present(lonely))
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(_git_metadata_present(lonely))
+
+    def test_bare_git_dir_still_blocks_released_tag(self):
+        self.write_release('0.1.1', info_date='2026-11-04')
+        text = (SEPARATOR + 'Version: 0.1.1\nDate: 2026-11-04\n  Info:\n'
+                '    - Pending.\n' + self.history)
+        (self.root / 'changelog.txt').write_text(text)
+        self._git_commit()
+        bare = Path(tempfile.mkdtemp(prefix='bare-git-'))
+        self.addCleanup(shutil.rmtree, bare)
+        subprocess.run(['git', 'init', '-q', '--bare', str(bare)], check=True)
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=self.root, text=True).strip()
+        subprocess.run(['git', 'remote', 'add', 'fixture-bare', str(bare)], cwd=self.root, check=True)
+        subprocess.run(
+            ['git', 'push', '-q', 'fixture-bare', f'{commit}:refs/tags/v0.1.1'],
+            cwd=self.root,
+            check=True,
+        )
+        work = Path(tempfile.mkdtemp(prefix='git-dir-work-'))
+        self.addCleanup(shutil.rmtree, work)
+        for name in ('info.json', 'changelog.txt', '.github'):
+            src = self.root / name
+            if src.is_dir():
+                shutil.copytree(src, work / name)
+            else:
+                shutil.copy2(src, work)
+        env = {'GIT_DIR': str(bare), 'GIT_WORK_TREE': str(work)}
+        with patch.dict(os.environ, env, clear=False):
+            with self.assertRaisesRegex(ValueError, 'Release tag v0.1.1 already exists'):
+                finalize(work, '2026-12-01')
+
+    def test_implicit_finalize_skips_git_when_metadata_absent(self):
+        work = Path(tempfile.mkdtemp(prefix='no-git-finalize-'))
+        self.addCleanup(shutil.rmtree, work)
+        shutil.copytree(self.root, work, dirs_exist_ok=True)
+        shutil.rmtree(work / '.git', ignore_errors=True)
+        finalize(work)
+
+    def test_explicit_date_restamp_without_git_or_metadata(self):
+        lonely = self.root.parent / 'no-git-mod'
+        shutil.rmtree(lonely, ignore_errors=True)
+        shutil.copytree(self.root, lonely)
+        shutil.rmtree(lonely / '.git', ignore_errors=True)
+        self.addCleanup(shutil.rmtree, lonely, ignore_errors=True)
+        self.write_release('0.1.1', info_date='2026-11-04')
+        text = (SEPARATOR + 'Version: 0.1.1\nDate: 2026-11-04\n  Info:\n'
+                '    - Pending.\n' + self.history)
+        (lonely / 'changelog.txt').write_text(text)
+        with patch.dict(os.environ, {'PATH': '/usr/bin:/bin'}, clear=False):
+            with patch('release_metadata.shutil.which', return_value=None):
+                finalize(lonely, '2026-12-08')
+        self.assertIn('Date: 2026-12-08\n', (lonely / 'changelog.txt').read_text())
 
     def test_release_tag_honors_top_level_include_component_in_tag(self):
         config = {
